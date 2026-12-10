@@ -267,99 +267,112 @@ if uploaded_file is not None:
         use_container_width=True
     )
 
-    # ======================================
-    # 7. YOLOv8 偵測
-    # ======================================
 
-    st.divider()
+# ======================================
+# 7. YOLOv8 偵測
+# ======================================
 
-    st.subheader("🎯 YOLOv8 Detection")
+st.divider()
 
-    with st.spinner("正在偵測白血球..."):
+st.subheader("🎯 YOLOv8 Detection")
 
-        results = yolo_model.predict(
-            source=image,
-            conf=0.25,
-            save=False
+with st.spinner("正在偵測白血球..."):
+
+    results = yolo_model.predict(
+        source=image,
+        conf=0.25,
+        save=False
+    )
+
+result = results[0]
+
+# 顯示 YOLO 偵測結果
+# 保留所有偵測框，但隱藏預設文字
+
+detected_image = result.plot(
+    labels=False,
+    conf=False,
+    boxes=True
+)
+
+# 只替 WBC 顯示類別名稱與信心度
+if result.boxes is not None:
+
+    for box in result.boxes:
+
+        class_id = int(box.cls[0])
+
+        yolo_class = yolo_model.names[class_id]
+
+        # 只顯示 WBC 類別
+        if yolo_class not in WBC_CLASSES:
+            continue
+
+        confidence = float(box.conf[0])
+
+        # Bounding Box
+        x1, y1, x2, y2 = map(
+            int,
+            box.xyxy[0].cpu().numpy()
         )
 
-    result = results[0]
+        # 使用 YOLO 類別顏色
+        color = colors(class_id, True)
 
-    # 顯示 YOLO 偵測結果
-    # 保留所有偵測框，但隱藏所有預設文字
-    
-    detected_image = result.plot(
-        labels=False,
-        conf=False,
-        boxes=True
-    )
-    
-    # 只替重要的白血球顯示文字與信心度
-    if result.boxes is not None:
-    
-        for box in result.boxes:
-    
-            class_id = int(box.cls[0])
-            yolo_class = yolo_model.names[class_id]
-    
-            # 只顯示 WBC 類別文字
-            if yolo_class not in WBC_CLASSES:
-                continue
-    
-            confidence = float(box.conf[0])
-    
-            x1, y1, x2, y2 = map(
-                int,
-                box.xyxy[0].cpu().numpy()
-            )
-    
-            # 使用 YOLO 原本的類別顏色
-            color = colors(class_id, True)
-    
-            # 顯示類別 + 信心度
-            label = f"{yolo_class} {confidence:.2f}"
-    
-            # 計算文字大小
-            (text_w, text_h), baseline = cv2.getTextSize(
-                label,
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.5,
-                1
-            )
-    
-            # 文字背景
-            label_y = max(0, y1 - text_h - baseline - 5)
-    
-            cv2.rectangle(
-                detected_image,
-                (x1, label_y),
-                (x1 + text_w + 6, label_y + text_h + baseline + 5),
-                color,
-                -1
-            )
-    
-            # 白色文字
-            cv2.putText(
-                detected_image,
-                label,
-                (x1 + 3, label_y + text_h + 2),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.5,
-                (255, 255, 255),
-                1,
-                cv2.LINE_AA
-            )
-    
-    detected_image = cv2.cvtColor(
-        detected_image,
-        cv2.COLOR_BGR2RGB
-    )
-    
-    st.image(
-        detected_image,
-        caption="YOLOv8 Detection Result",
-        use_container_width=True
-    )
+        # 類別名稱 + 信心度
+        label = f"{yolo_class} {confidence:.2f}"
+
+        # 計算文字大小
+        (text_w, text_h), baseline = cv2.getTextSize(
+            label,
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            1
+        )
+
+        # 文字背景位置
+        label_y = max(
+            0,
+            y1 - text_h - baseline - 5
+        )
+
+        # 繪製文字背景
+        cv2.rectangle(
+            detected_image,
+            (x1, label_y),
+            (x1 + text_w + 6, label_y + text_h + baseline + 5),
+            color,
+            -1
+        )
+
+        # 繪製文字
+        cv2.putText(
+            detected_image,
+            label,
+            (x1 + 3, label_y + text_h + 2),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (255, 255, 255),
+            1,
+            cv2.LINE_AA
+        )
+
+# BGR -> RGB
+detected_image = cv2.cvtColor(
+    detected_image,
+    cv2.COLOR_BGR2RGB
+)
+
+# 顯示偵測結果
+st.image(
+    detected_image,
+    caption="YOLOv8 Detection Result",
+    use_container_width=True
+)
+
+# 取得原始圖片尺寸
+# 注意：這行必須保留，後面的 Grad-CAM 會使用
+height, width = image.shape[:2]
 
 
     # ======================================
