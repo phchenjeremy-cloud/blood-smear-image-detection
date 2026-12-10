@@ -1,6 +1,6 @@
 streamlit
 tensorflow==2.15.1
 ultralytics
-opencv-python-headless==4.10.0.84
+opencv-python
 numpy==1.26.4
 huggingface_hub
