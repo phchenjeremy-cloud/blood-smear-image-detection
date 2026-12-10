@@ -371,106 +371,35 @@ st.image(
 )
 
 # 取得原始圖片尺寸
-# 注意：這行必須保留，後面的 Grad-CAM 會使用
 height, width = image.shape[:2]
 
 
-    # ======================================
-    # 8. WBC 偵測與分類
-    # ======================================
+# ======================================
+# 8. WBC 偵測與分類
+# ======================================
 
-    st.divider()
+wbc_results = []
 
-    st.subheader("🧬 WBC Classification + Grad-CAM")
+if result.boxes is not None:
 
-    wbc_results = []
+    for i, box in enumerate(result.boxes):
 
-    if result.boxes is not None:
+        class_id = int(box.cls[0])
 
-        for i, box in enumerate(result.boxes):
+        yolo_class = yolo_model.names[class_id]
 
-            class_id = int(box.cls[0])
+        if yolo_class not in WBC_CLASSES:
+            continue
 
-            yolo_class = yolo_model.names[class_id]
+        x1, y1, x2, y2 = map(
+            int,
+            box.xyxy[0].cpu().numpy()
+        )
 
-            # 只保留 WBC
-            if yolo_class not in WBC_CLASSES:
-                continue
-
-            # Bounding Box
-            x1, y1, x2, y2 = map(
-                int,
-                box.xyxy[0].cpu().numpy()
-            )
-
-            x1 = max(0, x1)
-            y1 = max(0, y1)
-            x2 = min(width, x2)
-            y2 = min(height, y2)
-
-            # 裁切 WBC
-            crop_bgr = image[y1:y2, x1:x2]
-
-            if crop_bgr.size == 0:
-                continue
-
-            # BGR -> RGB
-            crop_rgb = cv2.cvtColor(
-                crop_bgr,
-                cv2.COLOR_BGR2RGB
-            )
-
-            # Resize 224x224
-            resized = cv2.resize(
-                crop_rgb,
-                IMG_SIZE
-            )
-
-            resized = resized.astype(
-                np.float32
-            )
-
-            img_array = np.expand_dims(
-                resized,
-                axis=0
-            )
-
-            # ==================================
-            # VGG16 + Grad-CAM
-            # ==================================
-
-            heatmap, predictions = make_gradcam_heatmap(
-                img_array
-            )
-
-            predicted_class = int(
-                np.argmax(predictions)
-            )
-
-            predicted_name = class_names[
-                predicted_class
-            ]
-
-            confidence = float(
-                predictions[predicted_class]
-            )
-
-            # Grad-CAM Overlay
-            overlay_rgb = overlay_gradcam(
-                crop_rgb,
-                heatmap,
-                alpha=0.4
-            )
-
-            # 收集結果
-            wbc_results.append({
-                "yolo_class": yolo_class,
-                "predicted_name": predicted_name,
-                "confidence": confidence,
-                "original": crop_rgb,
-                "gradcam": overlay_rgb
-            })
-
+        x1 = max(0, x1)
+        y1 = max(0, y1)
+        x2 = min(width, x2)
+        y2 = min(height, y2)
     # ======================================
     # 9. 顯示結果
     # ======================================
