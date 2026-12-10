@@ -1,0 +1,8 @@
+streamlit
+ultralytics
+tensorflow
+opencv-python-headless
+numpy
+pillow
+matplotlib
+huggingface_hub
