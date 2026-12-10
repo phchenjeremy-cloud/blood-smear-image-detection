@@ -1,8 +1,6 @@
 streamlit
-ultralytics
 tensorflow
+ultralytics
 opencv-python-headless
 numpy
-pillow
-matplotlib
 huggingface_hub
