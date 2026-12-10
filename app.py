@@ -6,6 +6,7 @@ import numpy as np
 from huggingface_hub import hf_hub_download
 
 from ultralytics import YOLO
+from ultralytics.utils.plotting import colors
 import os
 
 os.environ["KERAS_BACKEND"] = "tensorflow"
@@ -285,20 +286,81 @@ if uploaded_file is not None:
     result = results[0]
 
     # 顯示 YOLO 偵測結果
-    detected_image = result.plot()
-
+    # 保留所有偵測框，但隱藏所有預設文字
+    
+    detected_image = result.plot(
+        labels=False,
+        conf=False,
+        boxes=True
+    )
+    
+    # 只替重要的白血球顯示文字與信心度
+    if result.boxes is not None:
+    
+        for box in result.boxes:
+    
+            class_id = int(box.cls[0])
+            yolo_class = yolo_model.names[class_id]
+    
+            # 只顯示 WBC 類別文字
+            if yolo_class not in WBC_CLASSES:
+                continue
+    
+            confidence = float(box.conf[0])
+    
+            x1, y1, x2, y2 = map(
+                int,
+                box.xyxy[0].cpu().numpy()
+            )
+    
+            # 使用 YOLO 原本的類別顏色
+            color = colors(class_id, True)
+    
+            # 顯示類別 + 信心度
+            label = f"{yolo_class} {confidence:.2f}"
+    
+            # 計算文字大小
+            (text_w, text_h), baseline = cv2.getTextSize(
+                label,
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.5,
+                1
+            )
+    
+            # 文字背景
+            label_y = max(0, y1 - text_h - baseline - 5)
+    
+            cv2.rectangle(
+                detected_image,
+                (x1, label_y),
+                (x1 + text_w + 6, label_y + text_h + baseline + 5),
+                color,
+                -1
+            )
+    
+            # 白色文字
+            cv2.putText(
+                detected_image,
+                label,
+                (x1 + 3, label_y + text_h + 2),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.5,
+                (255, 255, 255),
+                1,
+                cv2.LINE_AA
+            )
+    
     detected_image = cv2.cvtColor(
         detected_image,
         cv2.COLOR_BGR2RGB
     )
-
+    
     st.image(
         detected_image,
         caption="YOLOv8 Detection Result",
         use_container_width=True
     )
 
-    height, width = image.shape[:2]
 
     # ======================================
     # 8. WBC 偵測與分類
