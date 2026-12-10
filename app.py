@@ -119,6 +119,8 @@ def load_all_models():
 
     return yolo_model, keras_model, grad_model
 
+# 載入所有模型
+yolo_model, keras_model, grad_model = load_all_models()
 
 # ==========================================
 # 4. Grad-CAM 計算
