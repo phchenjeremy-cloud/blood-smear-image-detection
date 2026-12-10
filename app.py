@@ -67,7 +67,7 @@ def load_all_models():
     yolo_model = YOLO("best.pt")
 
     # Hugging Face Repository
-    repo_id = "https://huggingface.co/iamnotgoodatcoding/finalbonusweb/tree/main"
+    repo_id = "iamnotgoodatcoding/finalbonusweb"
 
     # 下載 Keras 模型
     keras_path = hf_hub_download(
