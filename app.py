@@ -1,13 +1,12 @@
-
 import streamlit as st
 import os
 import cv2
 import numpy as np
+
 from huggingface_hub import hf_hub_download
 
 from ultralytics import YOLO
 from ultralytics.utils.plotting import colors
-import os
 
 os.environ["KERAS_BACKEND"] = "tensorflow"
 
@@ -29,9 +28,7 @@ st.set_page_config(
 
 st.title("🔬 Blood Cell Detection System")
 
-st.markdown(
-    "YOLOv8 + VGG16 + Grad-CAM"
-)
+st.markdown("YOLOv8 + VGG16 + Grad-CAM")
 
 st.write(
     "上傳血液抹片圖片，自動偵測白血球並進行分類與視覺化分析。"
@@ -51,7 +48,7 @@ class_names = [
 ]
 
 WBC_CLASSES = {
-    "Abnormal_WBC",
+    "ABNORMAL_WBC",
     "BASOPHIL",
     "EOSINOPHIL",
     "LYMPHOCYTE",
@@ -62,9 +59,8 @@ WBC_CLASSES = {
 IMG_SIZE = (224, 224)
 
 
-
 # ==========================================
-# 3. 從 Hugging Face 下載 Keras 模型
+# 3. 載入模型
 # ==========================================
 
 @st.cache_resource
@@ -85,21 +81,26 @@ def load_all_models():
 
     # 載入 Keras 模型
     keras_model = load_model(
-    keras_path,
-    compile=False
-)
+        keras_path,
+        compile=False
+    )
 
     # ======================================
-    # 原本的 Grad-CAM Model 建立程式
+    # 建立 Grad-CAM Model
     # ======================================
 
     vgg_model = keras_model.get_layer("vgg16")
 
+    # 取得 VGG16 前面的輸入
     x = keras_model.get_layer("sequential").output
 
     conv_outputs = None
 
-    for layer in vgg_model.layers[1:]:
+    # 重新建立 VGG16 的計算流程
+    for layer in vgg_model.layers:
+
+        if isinstance(layer, keras.layers.InputLayer):
+            continue
 
         x = layer(x)
 
@@ -107,7 +108,11 @@ def load_all_models():
             conv_outputs = x
 
     if conv_outputs is None:
-        raise ValueError("找不到 block5_conv3")
+        raise ValueError("找不到 VGG16 的 block5_conv3")
+
+    # ======================================
+    # 接回原本分類層
+    # ======================================
 
     x = keras_model.get_layer(
         "global_average_pooling2d"
@@ -119,6 +124,7 @@ def load_all_models():
 
     predictions = keras_model.get_layer("dense_1")(x)
 
+    # 建立 Grad-CAM Model
     grad_model = Model(
         inputs=keras_model.input,
         outputs=[
@@ -129,8 +135,14 @@ def load_all_models():
 
     return yolo_model, keras_model, grad_model
 
+
 # 載入所有模型
-yolo_model, keras_model, grad_model = load_all_models()
+with st.spinner("正在載入 AI 模型..."):
+
+    yolo_model, keras_model, grad_model = load_all_models()
+
+st.success("AI 模型載入完成！")
+
 
 # ==========================================
 # 4. Grad-CAM 計算
@@ -224,7 +236,63 @@ def overlay_gradcam(original_image, heatmap, alpha=0.4):
 
 
 # ==========================================
-# 6. 上傳圖片
+# 6. VGG16 分類
+# ==========================================
+
+def classify_wbc(crop_rgb):
+
+    # Resize 成 224 x 224
+    resized = cv2.resize(
+        crop_rgb,
+        IMG_SIZE
+    )
+
+    # 增加 Batch Dimension
+    # 注意：不除以 255
+    img_array = np.expand_dims(
+        resized.astype(np.float32),
+        axis=0
+    )
+
+    # Grad-CAM 同時取得分類結果
+    heatmap, predictions = make_gradcam_heatmap(
+        img_array
+    )
+
+    # 取得預測類別
+    predicted_index = int(
+        np.argmax(predictions)
+    )
+
+    predicted_name = class_names[predicted_index]
+
+    # 判斷模型輸出是機率還是 logits
+    if (
+        np.all(predictions >= 0)
+        and np.all(predictions <= 1)
+        and np.isclose(np.sum(predictions), 1.0, atol=1e-3)
+    ):
+        probabilities = predictions
+    else:
+        probabilities = tf.nn.softmax(
+            predictions
+        ).numpy()
+
+    confidence = float(
+        probabilities[predicted_index]
+    )
+
+    # Grad-CAM 疊加回原始 WBC
+    gradcam_image = overlay_gradcam(
+        crop_rgb,
+        heatmap
+    )
+
+    return predicted_name, confidence, gradcam_image
+
+
+# ==========================================
+# 7. 上傳圖片
 # ==========================================
 
 st.divider()
@@ -236,41 +304,53 @@ uploaded_file = st.file_uploader(
     type=["jpg", "jpeg", "png"]
 )
 
+# 尚未上傳圖片時停止後續執行
+if uploaded_file is None:
 
-if uploaded_file is not None:
+    st.info("請先上傳血液抹片圖片。")
 
-    # 讀取圖片
-    file_bytes = np.frombuffer(
-        uploaded_file.getvalue(),
-        np.uint8
-    )
-
-    image = cv2.imdecode(
-        file_bytes,
-        cv2.IMREAD_COLOR
-    )
-
-    if image is None:
-        st.error("圖片讀取失敗！")
-        st.stop()
-
-    image_rgb = cv2.cvtColor(
-        image,
-        cv2.COLOR_BGR2RGB
-    )
-
-    st.subheader("Original Image")
-
-    st.image(
-        image_rgb,
-        caption="Uploaded Blood Smear Image",
-        use_container_width=True
-    )
+    st.stop()
 
 
-# ======================================
-# 7. YOLOv8 偵測
-# ======================================
+# ==========================================
+# 8. 讀取圖片
+# ==========================================
+
+file_bytes = np.frombuffer(
+    uploaded_file.getvalue(),
+    np.uint8
+)
+
+image = cv2.imdecode(
+    file_bytes,
+    cv2.IMREAD_COLOR
+)
+
+if image is None:
+
+    st.error("圖片讀取失敗！")
+
+    st.stop()
+
+image_rgb = cv2.cvtColor(
+    image,
+    cv2.COLOR_BGR2RGB
+)
+
+height, width = image.shape[:2]
+
+st.subheader("Original Image")
+
+st.image(
+    image_rgb,
+    caption="Uploaded Blood Smear Image",
+    use_container_width=True
+)
+
+
+# ==========================================
+# 9. YOLOv8 偵測
+# ==========================================
 
 st.divider()
 
@@ -281,13 +361,19 @@ with st.spinner("正在偵測白血球..."):
     results = yolo_model.predict(
         source=image,
         conf=0.25,
-        save=False
+        save=False,
+        verbose=False
     )
 
 result = results[0]
 
-# 顯示 YOLO 偵測結果
-# 保留所有偵測框，但隱藏預設文字
+
+# ==========================================
+# 10. 顯示 YOLOv8 偵測結果
+# ==========================================
+
+# 保留所有 Bounding Box
+# 隱藏 YOLO 預設文字
 
 detected_image = result.plot(
     labels=False,
@@ -295,34 +381,31 @@ detected_image = result.plot(
     boxes=True
 )
 
-# 只替 WBC 顯示類別名稱與信心度
 if result.boxes is not None:
 
     for box in result.boxes:
 
         class_id = int(box.cls[0])
 
-        yolo_class = yolo_model.names[class_id]
+        yolo_class = str(
+            yolo_model.names[class_id]
+        ).strip().upper()
 
-        # 只顯示 WBC 類別
+        # 只替 WBC 顯示文字
         if yolo_class not in WBC_CLASSES:
             continue
 
         confidence = float(box.conf[0])
 
-        # Bounding Box
         x1, y1, x2, y2 = map(
             int,
             box.xyxy[0].cpu().numpy()
         )
 
-        # 使用 YOLO 類別顏色
         color = colors(class_id, True)
 
-        # 類別名稱 + 信心度
         label = f"{yolo_class} {confidence:.2f}"
 
-        # 計算文字大小
         (text_w, text_h), baseline = cv2.getTextSize(
             label,
             cv2.FONT_HERSHEY_SIMPLEX,
@@ -330,22 +413,22 @@ if result.boxes is not None:
             1
         )
 
-        # 文字背景位置
         label_y = max(
             0,
             y1 - text_h - baseline - 5
         )
 
-        # 繪製文字背景
         cv2.rectangle(
             detected_image,
             (x1, label_y),
-            (x1 + text_w + 6, label_y + text_h + baseline + 5),
+            (
+                x1 + text_w + 6,
+                label_y + text_h + baseline + 5
+            ),
             color,
             -1
         )
 
-        # 繪製文字
         cv2.putText(
             detected_image,
             label,
@@ -357,106 +440,172 @@ if result.boxes is not None:
             cv2.LINE_AA
         )
 
+
 # BGR -> RGB
 detected_image = cv2.cvtColor(
     detected_image,
     cv2.COLOR_BGR2RGB
 )
 
-# 顯示偵測結果
 st.image(
     detected_image,
     caption="YOLOv8 Detection Result",
     use_container_width=True
 )
 
-# 取得原始圖片尺寸
-height, width = image.shape[:2]
 
+# ==========================================
+# 11. WBC 裁切、VGG16 分類與 Grad-CAM
+# ==========================================
 
-# ======================================
-# 8. WBC 偵測與分類
-# ======================================
+st.divider()
+
+st.subheader("🧬 WBC Classification & Grad-CAM")
 
 wbc_results = []
 
 if result.boxes is not None:
 
-    for i, box in enumerate(result.boxes):
+    with st.spinner("正在進行 WBC 分類與 Grad-CAM 分析..."):
 
-        class_id = int(box.cls[0])
+        for i, box in enumerate(result.boxes):
 
-        yolo_class = yolo_model.names[class_id]
+            class_id = int(box.cls[0])
 
-        if yolo_class not in WBC_CLASSES:
-            continue
+            yolo_class = str(
+                yolo_model.names[class_id]
+            ).strip().upper()
 
-        x1, y1, x2, y2 = map(
-            int,
-            box.xyxy[0].cpu().numpy()
-        )
+            # 只處理 WBC
+            if yolo_class not in WBC_CLASSES:
+                continue
 
-        x1 = max(0, x1)
-        y1 = max(0, y1)
-        x2 = min(width, x2)
-        y2 = min(height, y2)
-    # ======================================
-    # 9. 顯示結果
-    # ======================================
+            # 取得 Bounding Box
+            x1, y1, x2, y2 = map(
+                int,
+                box.xyxy[0].cpu().numpy()
+            )
 
-    st.metric(
-        label="Total WBC Detected",
-        value=len(wbc_results)
-    )
+            # 限制座標在圖片範圍內
+            x1 = max(0, min(width, x1))
+            y1 = max(0, min(height, y1))
+            x2 = max(0, min(width, x2))
+            y2 = max(0, min(height, y2))
 
-    if len(wbc_results) == 0:
+            # 避免無效裁切
+            if x2 <= x1 or y2 <= y1:
+                continue
 
-        st.warning("沒有偵測到符合條件的 WBC。")
+            # ==================================
+            # 裁切 WBC
+            # ==================================
 
-    else:
+            crop = image[y1:y2, x1:x2]
 
-        for i, item in enumerate(wbc_results):
+            if crop.size == 0:
+                continue
 
-            with st.container(border=True):
+            # BGR -> RGB
+            crop_rgb = cv2.cvtColor(
+                crop,
+                cv2.COLOR_BGR2RGB
+            )
 
-                st.markdown(
-                    f"### WBC {i + 1}"
+            # ==================================
+            # VGG16 分類 + Grad-CAM
+            # ==================================
+
+            predicted_name, confidence, gradcam_image = classify_wbc(
+                crop_rgb
+            )
+
+            # ==================================
+            # 儲存結果
+            # ==================================
+
+            wbc_results.append({
+
+                "original": crop_rgb,
+
+                "gradcam": gradcam_image,
+
+                "yolo_class": yolo_class,
+
+                "predicted_name": predicted_name,
+
+                "confidence": confidence
+
+            })
+
+
+# ==========================================
+# 12. 顯示分析結果
+# ==========================================
+
+st.metric(
+    label="Total WBC Detected",
+    value=len(wbc_results)
+)
+
+if len(wbc_results) == 0:
+
+    st.warning("沒有偵測到符合條件的 WBC。")
+
+else:
+
+    for i, item in enumerate(wbc_results):
+
+        with st.container(border=True):
+
+            st.markdown(
+                f"### WBC {i + 1}"
+            )
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+
+                st.image(
+                    item["original"],
+                    caption="Original WBC",
+                    use_container_width=True
                 )
 
-                col1, col2 = st.columns(2)
+            with col2:
 
-                with col1:
-
-                    st.image(
-                        item["original"],
-                        caption="Original WBC",
-                        use_container_width=True
-                    )
-
-                with col2:
-
-                    st.image(
-                        item["gradcam"],
-                        caption="Grad-CAM Overlay",
-                        use_container_width=True
-                    )
-
-                st.markdown(
-                    f"**YOLOv8 Detection:** {item['yolo_class']}"
+                st.image(
+                    item["gradcam"],
+                    caption="Grad-CAM Overlay",
+                    use_container_width=True
                 )
 
-                st.markdown(
-                    f"**VGG16 Prediction:** {item['predicted_name']}"
-                )
+            st.markdown(
+                f"**YOLOv8 Detection:** {item['yolo_class']}"
+            )
 
-                st.progress(
-                    max(0.0, min(1.0, item["confidence"]))
-                )
+            st.markdown(
+                f"**VGG16 Prediction:** {item['predicted_name']}"
+            )
 
-                st.write(
-                    f"Confidence: {item['confidence']:.4%}"
-                )
+            st.progress(
+                max(0.0, min(1.0, item["confidence"]))
+            )
 
-    st.divider()
+            st.write(
+                f"Confidence: {item['confidence']:.4%}"
+            )
+
+
+# ==========================================
+# 13. 完成
+# ==========================================
+
+st.divider()
+
+if len(wbc_results) > 0:
 
     st.success("影像分析完成！")
+
+else:
+
+    st.warning("影像分析結束，但沒有符合條件的 WBC。")
