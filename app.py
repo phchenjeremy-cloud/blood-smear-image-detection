@@ -3,11 +3,17 @@ import streamlit as st
 import os
 import cv2
 import numpy as np
-import tensorflow as tf
 from huggingface_hub import hf_hub_download
 
 from ultralytics import YOLO
-from tensorflow.keras.models import load_model, Model
+import os
+
+os.environ["KERAS_BACKEND"] = "tensorflow"
+
+import tensorflow as tf
+import keras
+
+from keras.models import load_model, Model
 
 
 # ==========================================
@@ -77,7 +83,10 @@ def load_all_models():
     )
 
     # 載入 Keras 模型
-    keras_model = load_model(keras_path)
+    keras_model = load_model(
+    keras_path,
+    compile=False
+)
 
     # ======================================
     # 原本的 Grad-CAM Model 建立程式
