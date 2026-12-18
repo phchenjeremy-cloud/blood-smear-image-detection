@@ -141,7 +141,6 @@ def overlay_gradcam(original_image, heatmap, alpha=0.4):
 def classify_wbc(crop_rgb):
     resized = cv2.resize(crop_rgb, IMG_SIZE)
 
-    # 訓練時沒有除以 255，推論時也維持原本的 0–255 範圍。
     img_array = np.expand_dims(
         resized.astype(np.float32),
         axis=0
@@ -150,7 +149,6 @@ def classify_wbc(crop_rgb):
     heatmap, predictions = make_gradcam_heatmap(img_array)
     predicted_index = int(np.argmax(predictions))
 
-    # 若模型輸出不是機率分布，轉成 softmax 機率供畫面顯示。
     if (
         np.all(predictions >= 0)
         and np.all(predictions <= 1)
