@@ -25,11 +25,11 @@ st.write("上傳血液抹片圖片，自動偵測白血球並進行分類與視�
 
 
 CLASS_NAMES = [
-    "basophil",
-    "eosinophil",
-    "lymphocyte",
-    "monocyte",
-    "neutrophil"
+    "BASOPHIL",
+    "EOSINOPHIL",
+    "LYMPHOCYTE",
+    "MONOCYTE",
+    "NEUTROPHIL"
 ]
 
 WBC_CLASSES = {
